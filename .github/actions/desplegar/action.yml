@@ -1,0 +1,67 @@
+name: Desplegar
+description: Corre scripts/deploy.sh, en el servidor configurado o en el propio runner
+
+# Staging y producción hacen exactamente lo mismo, solo cambian los datos.
+# Por eso esto vive aquí y no copiado dos veces en el workflow.
+
+inputs:
+  ambiente:
+    description: staging o production
+    required: true
+  imagen:
+    description: Imagen completa a desplegar
+    required: true
+  puerto:
+    description: Puerto donde se publica la app
+    required: true
+  host:
+    description: Servidor donde desplegar. Vacío = modo demo en el runner
+    required: false
+    default: ''
+  usuario:
+    description: Usuario SSH del servidor
+    required: false
+    default: ''
+  llave:
+    description: Llave privada SSH
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Apuntar Docker al servidor
+      if: inputs.host != ''
+      shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        USUARIO: ${{ inputs.usuario }}
+        LLAVE: ${{ inputs.llave }}
+      run: |
+        mkdir -p ~/.ssh
+        printf '%s\n' "$LLAVE" > ~/.ssh/id_deploy
+        chmod 600 ~/.ssh/id_deploy
+        ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
+        printf 'Host %s\n  IdentityFile ~/.ssh/id_deploy\n' "$HOST" >> ~/.ssh/config
+        # A partir de aquí, cada comando docker se ejecuta en el servidor
+        echo "DOCKER_HOST=ssh://$USUARIO@$HOST" >> "$GITHUB_ENV"
+
+    - name: Avisar si es modo demo
+      if: inputs.host == ''
+      shell: bash
+      run: |
+        echo "::notice::No hay servidor configurado: despliego en el runner (modo demo). Se borra al terminar el job."
+
+    - name: Correr el despliegue
+      shell: bash
+      env:
+        AMBIENTE: ${{ inputs.ambiente }}
+        IMAGEN: ${{ inputs.imagen }}
+        PUERTO: ${{ inputs.puerto }}
+      run: |
+        ./scripts/deploy.sh "$AMBIENTE" "$IMAGEN" "$PUERTO"
+        {
+          echo "### Desplegado en $AMBIENTE"
+          echo
+          echo "Imagen: \`$IMAGEN\`"
+        } >> "$GITHUB_STEP_SUMMARY"

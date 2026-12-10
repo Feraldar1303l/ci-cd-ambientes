@@ -1,0 +1,13 @@
+# Dependabot abre pull requests solo cuando hay versiones nuevas de las
+# acciones y de la imagen base. Cada PR pasa por el CI de este mismo repo,
+# así que se ve enseguida si la actualización rompe algo.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,0 +1,72 @@
+name: CI
+
+# Corre en cada pull request, y lo reutiliza el pipeline de main
+# (por eso el workflow_call). Así a producción solo llega lo que pasó esto.
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: npm run lint
+      - run: npm test
+
+  imagen:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construir la imagen
+        run: docker build -t app:ci .
+
+      # Busca vulnerabilidades conocidas en la imagen (sistema base incluido).
+      # Está fijada por hash de commit y no por versión a propósito: en marzo
+      # de 2026 le reescribieron las etiquetas a trivy-action con código
+      # malicioso, y un hash no se puede reescribir. only-fixed ignora lo que
+      # todavía no tiene arreglo, para no fallar por cosas que no puedo corregir.
+      - name: Escanear vulnerabilidades
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: app:ci
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+
+      # Si el script de despliegue está roto, nos enteramos aquí y no
+      # el día que hay que desplegar de verdad.
+      - name: Probar un despliegue normal
+        run: ./scripts/deploy.sh ci app:ci 8081
+
+      # La prueba que más me interesa: desplegar algo que arranca pero está
+      # enfermo y comprobar que el script regresa a la versión buena.
+      - name: Probar que el rollback funciona
+        run: |
+          if SIMULAR_FALLA=1 ./scripts/deploy.sh ci app:ci 8081; then
+            echo "Se esperaba que el despliegue fallara y no falló"
+            exit 1
+          fi
+
+          echo "Falló como debía. Ahora reviso que la versión buena siga viva:"
+          curl -fs http://localhost:8081/health
+          echo
+
+          if docker inspect app-ci --format '{{.Config.Env}}' | grep -q SIMULAR_FALLA; then
+            echo "Lo que está corriendo es la versión rota, el rollback no funcionó"
+            exit 1
+          fi
+          echo "Rollback correcto."
