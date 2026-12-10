@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:25-alpine
 
 # La app no tiene dependencias y arranca directo con node, así que npm, npx,
 # corepack y yarn sobran en la imagen final. Los quito porque el escaneo de
