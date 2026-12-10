@@ -46,6 +46,14 @@ jobs:
           fail-build: true
           severity-cutoff: high
           only-fixed: true
+          output-format: table
+          output-file: reporte-grype.txt
+
+      # La acción no imprime el reporte sola, lo deja en un archivo.
+      # Sin esto, cuando falla uno no sabe qué fue lo que encontró.
+      - name: Mostrar el reporte del escaneo
+        if: always()
+        run: cat reporte-grype.txt || true
 
       # Si el script de despliegue está roto, nos enteramos aquí y no
       # el día que hay que desplegar de verdad.
