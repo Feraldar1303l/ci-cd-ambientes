@@ -44,18 +44,25 @@ echo "Arrancando $IMAGEN en $AMBIENTE (puerto $PUERTO)..."
 docker run -d --name "$NOMBRE" -p "$PUERTO:3000" --restart unless-stopped \
   "${variables[@]}" "$IMAGEN" >/dev/null
 
-# Le pregunto a la app si está sana, hasta 10 intentos.
+# Le pregunta a la app si está sana, hasta 10 intentos.
 # Uso docker exec para no depender de que el puerto sea alcanzable desde
 # afuera (cuando el servidor es remoto casi nunca lo es).
+esperar_sana() {
+  local contenedor="$1"
+  for intento in $(seq 1 10); do
+    if docker exec "$contenedor" wget -qO- http://localhost:3000/health >/dev/null 2>&1; then
+      return 0
+    fi
+    echo "  todavía no responde bien (intento $intento de 10)"
+    sleep 1
+  done
+  return 1
+}
+
 sana=0
-for intento in $(seq 1 10); do
-  if docker exec "$NOMBRE" wget -qO- http://localhost:3000/health >/dev/null 2>&1; then
-    sana=1
-    break
-  fi
-  echo "  todavía no responde bien (intento $intento de 10)"
-  sleep 1
-done
+if esperar_sana "$NOMBRE"; then
+  sana=1
+fi
 
 if [ "$sana" -eq 1 ]; then
   echo "La nueva versión quedó sana."
@@ -75,7 +82,12 @@ if [ "$hay_anterior" -eq 1 ]; then
   echo "Regresando a la versión anterior..."
   docker rename "$APARTADO" "$NOMBRE"
   docker start "$NOMBRE" >/dev/null
-  echo "Listo, la versión anterior sigue en pie."
+  # No doy por hecho que volvió bien: lo compruebo igual que con la nueva.
+  if esperar_sana "$NOMBRE"; then
+    echo "Listo, la versión anterior sigue en pie."
+  else
+    echo "OJO: la versión anterior tampoco responde. Hay que revisar a mano."
+  fi
 else
   echo "No había nada antes, así que no hay a qué regresar."
 fi
